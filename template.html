@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>挑充电宝 — 瓦时登机标尺、三段损耗漏斗与出行补电清单</title>
+<style>
+  :root {
+    --bg: #f5f7f6;
+    --surface: #ffffff;
+    --surface-2: #f0f4f2;
+    --ink: #162421;
+    --muted: #526661;
+    --line: #d1ddd8;
+    --teal: #0f766e;
+    --teal-bg: #e6f6f4;
+    --amber: #b45309;
+    --amber-bg: #fef3c7;
+    --danger: #b91c1c;
+    --danger-bg: #fee2e2;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--sans); font-size: 15px; line-height: 1.55;
+    overflow-x: hidden;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 16px 48px; }
+
+  header.hero {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 14px;
+  }
+  .hero h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+  .hero .sub { margin: 5px 0 0; color: var(--muted); font-size: 14px; max-width: 680px; }
+  .fict-pill {
+    font-size: 12px; color: var(--teal); background: var(--teal-bg);
+    border: 1px solid #a7e0d9; padding: 4px 10px; border-radius: 999px; font-weight: 600; white-space: nowrap;
+  }
+
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+  .presets span { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .preset-btn {
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    border-radius: 999px; padding: 5px 11px; font-size: 12.5px; cursor: pointer;
+    max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .preset-btn:hover { background: var(--teal); color: #fff; border-color: var(--teal); }
+
+  .error-banner {
+    display: none; background: var(--danger-bg); border: 1.5px solid #fca5a5;
+    color: var(--danger); border-radius: 9px; padding: 11px 14px; margin-bottom: 14px; font-size: 14px;
+  }
+  .error-banner.show { display: block; }
+  .error-banner ul { margin: 6px 0 0 18px; padding: 0; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px; margin-bottom: 16px; min-width: 0; max-width: 100%;
+    box-shadow: 0 2px 8px rgba(22, 36, 33, 0.04);
+  }
+  .card h2 {
+    margin: 0 0 11px; font-size: 15.5px; font-weight: 800;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .card h2 .hint { font-size: 12px; font-weight: 400; color: var(--muted); }
+
+  /* Verdict + Aviation Ruler */
+  .verdict-strip {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 14px; border-radius: 9px; font-weight: 700; font-size: 15px; margin-bottom: 14px;
+  }
+  .verdict-strip.safe { background: var(--teal-bg); color: var(--teal); }
+  .verdict-strip.warn { background: var(--amber-bg); color: var(--amber); }
+  .verdict-strip.danger { background: var(--danger-bg); color: var(--danger); }
+  .wh-chip {
+    font-family: var(--mono); font-size: 12.5px; background: rgba(255,255,255,0.85); color: var(--ink);
+    padding: 3px 9px; border-radius: 999px; font-weight: 700;
+  }
+
+  .ruler-box {
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px;
+    padding: 12px 14px; margin-bottom: 14px;
+  }
+  .ruler-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px;
+    font-size: 12.5px; margin-bottom: 8px;
+  }
+  .ruler-track {
+    height: 18px; border-radius: 999px; position: relative; overflow: hidden; display: flex;
+    border: 1px solid #c2d1cb; background: #e5ece9;
+  }
+  .r-zone-free { background: #a7f3d0; height: 100%; }
+  .r-zone-app { background: #fde68a; height: 100%; }
+  .r-zone-over { background: #fecaca; height: 100%; }
+  .r-pointer {
+    position: absolute; top: -2px; bottom: -2px; width: 4px; background: #0f172a;
+    border-radius: 2px; transform: translateX(-50%);
+  }
+  .ruler-ticks {
+    display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px;
+    color: var(--muted); margin-top: 5px;
+  }
+
+  /* 3-Step Conversion Funnel */
+  .funnel-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+  }
+  .funnel-step {
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px;
+    padding: 11px 13px; min-width: 0;
+  }
+  .funnel-step .fs-tag { font-size: 11.5px; font-weight: 700; color: var(--teal); }
+  .funnel-step .fs-val { font-family: var(--mono); font-size: 21px; font-weight: 800; margin: 2px 0; word-break: break-word; }
+  .funnel-step .fs-sub { font-size: 12px; color: var(--muted); word-break: break-word; }
+
+  .rated-note {
+    margin-top: 12px; padding: 9px 12px; border-radius: 8px; font-size: 12.5px;
+    border: 1px dashed var(--line); background: #fafcfb;
+  }
+  .rated-note.safe { border-color: #86efac; background: #f0fdf4; color: #166534; }
+  .rated-note.warn { border-color: #fcd34d; background: #fffbeb; color: #92400e; }
+  .rated-note.danger { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+
+  /* Two-Column Workspace */
+  .work-grid {
+    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px;
+    align-items: start;
+  }
+  .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
+  .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .field label { font-size: 11.5px; font-weight: 600; color: var(--ink); }
+  .field input {
+    width: 100%; min-width: 0; padding: 6px 7px; font-size: 13.5px;
+    border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink);
+    font-family: var(--mono);
+  }
+  .field .uh { font-size: 10.5px; color: var(--muted); }
+
+  /* Device Checklist Rows */
+  .dev-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+  .dev-row {
+    display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr) minmax(0, 0.75fr) minmax(0, 0.7fr) auto;
+    gap: 6px; align-items: end; padding: 8px 9px; border-radius: 8px;
+    background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .dev-row .field label { font-size: 10.5px; color: var(--muted); }
+  .dev-row .field input { padding: 5px 6px; font-size: 12.5px; font-family: var(--mono); }
+  .dev-row .field input.dev-name { font-family: var(--sans); }
+  .dev-meta { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+
+  .undo-bar {
+    display: none; background: var(--teal-bg); border: 1px solid #99e2d8;
+    border-radius: 7px; padding: 8px 10px; margin-bottom: 10px; font-size: 13px;
+    align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .undo-bar.show { display: flex; flex-wrap: wrap; }
+  .sug-list { display: flex; flex-direction: column; gap: 9px; margin-bottom: 14px; }
+  .sug-item {
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface-2);
+  }
+  .sug-item h4 { margin: 0 0 4px; font-size: 13.5px; }
+  .sug-item p { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); }
+
+  .table-wrap { width: 100%; overflow-x: auto; margin-bottom: 12px; }
+  table.tier { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.tier th, table.tier td {
+    padding: 6px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap;
+  }
+  table.tier th:first-child, table.tier td:first-child { text-align: left; }
+  table.tier th:last-child, table.tier td:last-child { text-align: left; }
+  table.tier th { background: var(--surface-2); color: var(--muted); font-size: 11.5px; }
+  table.tier tr.click-row { cursor: pointer; }
+  table.tier tr.click-row:hover { background: #e8f5f3; }
+  table.tier tr.cur-row { background: var(--teal-bg); font-weight: 700; }
+  .b-pill { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .b-pill.safe { background: var(--teal-bg); color: var(--teal); }
+  .b-pill.warn { background: var(--amber-bg); color: var(--amber); }
+  .b-pill.danger { background: var(--danger-bg); color: var(--danger); }
+
+  .btn-bar { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .btn {
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    border-radius: 6px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { background: var(--surface-2); }
+  .btn.primary { background: var(--teal); color: #fff; border-color: var(--teal); }
+  .btn.primary:hover:not(:disabled) { background: #0c5d57; }
+  .btn.sm { padding: 4px 8px; font-size: 11.5px; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .status-msg { font-size: 12px; color: var(--muted); margin-top: 7px; }
+
+  .boundary-list { margin: 6px 0 0 18px; padding: 0; font-size: 13px; color: var(--muted); line-height: 1.65; }
+  .boundary-list li { margin-bottom: 4px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+
+  @media (max-width: 900px) {
+    .funnel-grid, .work-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 520px) {
+    .wrap { padding: 14px 12px 36px; }
+    .hero h1 { font-size: 22px; }
+    .card { padding: 13px 12px; }
+    .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .dev-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dev-row .field:first-child { grid-column: 1 / -1; }
+    .dev-row .btn.sm { grid-column: 1 / -1; justify-self: start; }
+    .funnel-step .fs-val { font-size: 18px; }
+    table.tier { table-layout: fixed; font-size: 11px; }
+    table.tier th, table.tier td { padding: 5px 3px; white-space: normal; word-break: break-word; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div>
+      <h1>挑充电宝</h1>
+      <p class="sub">把电芯 mAh 换算成航空安检看的 Wh 瓦时、把标称容量过一遍两级转换漏斗，直接算清一块充电宝到底能给手头几台设备补几次电。</p>
+    </div>
+    <span class="fict-pill">默认参数为虚构示例 · 登机以承运航司最新公告为准</span>
+  </header>
+
+  <div class="presets" id="presetBar" aria-label="快捷虚构配置">
+    <span>试看方案：</span>
+  </div>
+
+  <div class="error-banner" id="errorBanner" role="alert">
+    <strong>输入越界或格式有误，已暂停核算：</strong>
+    <ul id="errorList"></ul>
+  </div>
+
+  <!-- Stage 1: Aviation Ruler + 3-Step Funnel -->
+  <section class="card" aria-label="登机瓦时标尺与三段转换漏斗">
+    <div class="verdict-strip" id="verdictStrip">
+      <span id="verdictTitle">计算中…</span>
+      <span class="wh-chip" id="whChip">—</span>
+    </div>
+
+    <div class="ruler-box">
+      <div class="ruler-head">
+        <strong id="rulerLabel">登机能量参考刻度（0–200 Wh）</strong>
+        <span id="rulerStatus" style="font-family:var(--mono);color:var(--muted);">—</span>
+      </div>
+      <div class="ruler-track">
+        <div class="r-zone-free" id="rZoneFree" style="width:50%"></div>
+        <div class="r-zone-app" id="rZoneApp" style="width:30%"></div>
+        <div class="r-zone-over" id="rZoneOver" style="width:20%"></div>
+        <div class="r-pointer" id="rPointer" style="left:37%"></div>
+      </div>
+      <div class="ruler-ticks" id="rulerTicks">
+        <span>0 Wh</span><span>100 Wh (免申报线)</span><span>160 Wh (批准上限)</span><span>200+ Wh</span>
+      </div>
+    </div>
+
+    <div class="funnel-grid">
+      <div class="funnel-step">
+        <div class="fs-tag">① 电芯标称能量（安检口径）</div>
+        <div class="fs-val" id="fsCell">—</div>
+        <div class="fs-sub" id="fsCellSub"></div>
+      </div>
+      <div class="funnel-step">
+        <div class="fs-tag">② 端口实际输出（5V 额定口径）</div>
+        <div class="fs-val" id="fsPort">—</div>
+        <div class="fs-sub" id="fsPortSub"></div>
+      </div>
+      <div class="funnel-step">
+        <div class="fs-tag">③ 落入设备净电量（端到端）</div>
+        <div class="fs-val" id="fsDeliv">—</div>
+        <div class="fs-sub" id="fsDelivSub"></div>
+      </div>
+    </div>
+
+    <div class="rated-note" id="ratedNote">机身 5V 额定容量核对：—</div>
+  </section>
+
+  <!-- Stage 2: Two-Column Workspace -->
+  <div class="work-grid">
+    <section class="card" aria-label="充电宝参数与出行设备清单">
+      <h2><span>充电宝规格与出行设备</span><span class="hint">改动即重算，自动保存在本机</span></h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="inpMah">电芯容量 (mAh)</label>
+          <input id="inpMah" type="number" min="1000" max="100000" step="500">
+        </div>
+        <div class="field">
+          <label for="inpCellV">电芯电压 (V)</label>
+          <input id="inpCellV" type="number" min="3.0" max="4.2" step="0.05">
+          <span class="uh">常 3.7 V 或 3.85 V</span>
+        </div>
+        <div class="field">
+          <label for="inpDeclared">机身5V额定(mAh)</label>
+          <input id="inpDeclared" type="number" min="0" max="100000" step="100">
+          <span class="uh">0=不核对</span>
+        </div>
+        <div class="field">
+          <label for="inpBankEff">升压输出效率(%)</label>
+          <input id="inpBankEff" type="number" min="50" max="95" step="1">
+          <span class="uh">一般 78–88%</span>
+        </div>
+        <div class="field">
+          <label for="inpRecvEff">设备接收效率(%)</label>
+          <input id="inpRecvEff" type="number" min="60" max="98" step="1">
+          <span class="uh">线损+机内常 82–90%</span>
+        </div>
+        <div class="field">
+          <label for="inpSpan">单次补电跨度(%)</label>
+          <input id="inpSpan" type="number" min="20" max="100" step="5">
+          <span class="uh">100%=满充，60%=20→80%</span>
+        </div>
+        <div class="field">
+          <label for="inpFreeWh">免申报线 (Wh)</label>
+          <input id="inpFreeWh" type="number" min="20" max="200" step="10">
+        </div>
+        <div class="field">
+          <label for="inpMaxWh">批准上限 (Wh)</label>
+          <input id="inpMaxWh" type="number" min="50" max="300" step="10">
+        </div>
+      </div>
+
+      <h2 style="margin-top:4px;">
+        <span>出行设备清单（最多 4 台）</span>
+        <button type="button" class="btn sm" id="btnAddDev">+ 添加设备</button>
+      </h2>
+      <div class="dev-list" id="devList"></div>
+      <div id="tripSummary" style="font-size:12.5px;color:var(--muted);font-family:var(--mono);"></div>
+    </section>
+
+    <section class="card" aria-label="选型建议、容量档位与导出">
+      <h2><span>怎么兼顾合规又够充？</span><span class="hint">点「采用」直改输入，可随时撤销</span></h2>
+      <div class="undo-bar" id="undoBar">
+        <span id="undoText">已采用改法</span>
+        <button class="btn" id="btnUndo" type="button">撤销上次采用</button>
+      </div>
+      <div class="sug-list" id="sugList"></div>
+
+      <h2 style="margin-top:4px;"><span>常见电芯容量档位对照</span><span class="hint">点行切换容量</span></h2>
+      <div class="table-wrap">
+        <table class="tier">
+          <thead>
+            <tr>
+              <th>标称容量</th>
+              <th>瓦时 Wh</th>
+              <th>5V 理论额定</th>
+              <th>端到端</th>
+              <th>清单判定</th>
+            </tr>
+          </thead>
+          <tbody id="tierBody"></tbody>
+        </table>
+      </div>
+
+      <div class="btn-bar">
+        <button class="btn" id="btnReset" type="button">恢复默认</button>
+        <button class="btn" id="btnImportJson" type="button">导入 JSON</button>
+        <input id="fileImport" type="file" accept=".json,application/json" class="sr-only">
+        <button class="btn" id="btnCsv" type="button">导出 CSV</button>
+        <button class="btn" id="btnMd" type="button">导出 Markdown</button>
+        <button class="btn" id="btnJson" type="button">导出 JSON</button>
+        <button class="btn primary" id="btnPng" type="button">下载选型卡 PNG</button>
+      </div>
+      <div class="status-msg" id="statusMsg"></div>
+    </section>
+  </div>
+
+  <section class="card" aria-label="口径与边界声明">
+    <h2><span>计算口径与边界声明</span></h2>
+    <ul class="boundary-list">
+      <li><strong>核心公式</strong>：<code>电芯能量 Wh = mAh × 电芯电压 V ÷ 1000</code>；<code>5V 理论额定 mAh = (电芯 Wh × 输出效率) ÷ 5 × 1000</code>；<code>落入设备净 Wh = 电芯 Wh × 输出效率 × 接收效率</code>。这就是 20,000 mAh 充电宝在 5V 口标称额定约 12,000 mAh、给 5,000 mAh 手机满充往往不足 3 次的物理原因。</li>
+      <li><strong>登机刻度提示</strong>：100 Wh / 160 Wh 为常见民航锂电池能量分界参考线（可自行修改），不构成实时执法依据；是否允许在客舱内使用、是否需要 3C 标识、每人随身限带块数等以承运航空公司与机场安检最新公告为准。</li>
+      <li><strong>不适用范围</strong>：页面默认数值与四套快捷方案均为虚构示例；不模拟快充协议（PD/PPS）功率握手曲线、充电时长或老旧电芯的容量衰减。</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+/*__CORE_JS__*/
+</script>
+<script>
+/*__UI_JS__*/
+</script>
+</body>
+</html>
